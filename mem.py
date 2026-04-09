@@ -57,7 +57,7 @@ def _expand_glued_mem_lines(text: str) -> str:
 
 
 MEM_TABLE_FEATURE_KEYS = (
-    "pss",
+    "pss_total",
     "shared_clean",
     "shared_dirty",
     "private_clean",
@@ -127,16 +127,13 @@ def parse_pss_table(text: str) -> Dict[str, Dict[str, int]]:
 
 def parse_mem_dump(text: str) -> Dict[str, Any]:
     return {
-        "pss": parse_mem_table(text),
+        "table": parse_mem_table(text),
         "raw": text.splitlines(),
     }
 
 
-def pss_map_from_row_data(data: Dict[str, Any]) -> Dict[str, Any]:
-    m = data.get("pss")
-    if m is not None:
-        return m
-    return data.get("memory") or {}
+def table_from_row_data(data: Dict[str, Any]) -> Dict[str, Any]:
+    return data["table"]
 
 
 def total_pss_for_report_row(
@@ -145,7 +142,7 @@ def total_pss_for_report_row(
     if total_entry is None:
         return None
     if isinstance(total_entry, dict):
-        v = total_entry.get("pss")
+        v = total_entry.get("pss_total")
         return int(v) if v is not None else None
     if isinstance(total_entry, (int, float)):
         return int(total_entry)
@@ -315,7 +312,7 @@ def collect_report_rows(
     filtered: List[Dict[str, Any]] = []
     pss_total: List[int] = []
     for row in data:
-        mem_map = pss_map_from_row_data(row["data"])
+        mem_map = table_from_row_data(row["data"])
         raw = mem_map.get("Total")
         if raw is None:
             raw = mem_map.get("total")
@@ -333,8 +330,8 @@ def render_mem_report_html(
     status_class = status.lower()
     pss_rows = ""
     detail_rows = ""
-    for r in filtered:
-        mem_map = pss_map_from_row_data(r["data"])
+    for idx, r in enumerate(filtered):
+        mem_map = table_from_row_data(r["data"])
         pss_rows += f"""
 <tr>
 <td>{html.escape(str(r['time']))}</td>
@@ -342,11 +339,96 @@ def render_mem_report_html(
 <td>{html.escape(str(r.get('pss_total', '')))}</td>
 </tr>
 """
-        detail_rows += f"""
+        # 保持模块顺序：按解析时插入顺序（即原始 dump 表的行顺序）
+        keys = list(mem_map.keys())
+        module_rows = ""
+        tsv_lines = [
+            "\t".join(
+                [
+                    "module",
+                    "pss_total",
+                    "shared_clean",
+                    "shared_dirty",
+                    "private_clean",
+                    "private_dirty",
+                    "swap_total",
+                    "swappss_total",
+                    "heap_size",
+                    "heap_alloc",
+                    "heap_free",
+                ]
+            )
+        ]
+        for module in keys:
+            feats = mem_map.get(module)
+            if not isinstance(feats, dict):
+                continue
+            tsv_lines.append(
+                "\t".join(
+                    [
+                        str(module),
+                        str(feats.get("pss_total", "")),
+                        str(feats.get("shared_clean", "")),
+                        str(feats.get("shared_dirty", "")),
+                        str(feats.get("private_clean", "")),
+                        str(feats.get("private_dirty", "")),
+                        str(feats.get("swap_total", "")),
+                        str(feats.get("swappss_total", "")),
+                        str(feats.get("heap_size", "")),
+                        str(feats.get("heap_alloc", "")),
+                        str(feats.get("heap_free", "")),
+                    ]
+                )
+            )
+            module_rows += f"""
 <tr>
-<td>{html.escape(str(r['time']))}</td>
-<td><pre>{html.escape(json.dumps(mem_map, ensure_ascii=False, indent=2))}</pre></td>
+<td>{html.escape(str(module))}</td>
+<td>{html.escape(str(feats.get('pss_total', '')))}</td>
+<td>{html.escape(str(feats.get('shared_clean', '')))}</td>
+<td>{html.escape(str(feats.get('shared_dirty', '')))}</td>
+<td>{html.escape(str(feats.get('private_clean', '')))}</td>
+<td>{html.escape(str(feats.get('private_dirty', '')))}</td>
+<td>{html.escape(str(feats.get('swap_total', '')))}</td>
+<td>{html.escape(str(feats.get('swappss_total', '')))}</td>
+<td>{html.escape(str(feats.get('heap_size', '')))}</td>
+<td>{html.escape(str(feats.get('heap_alloc', '')))}</td>
+<td>{html.escape(str(feats.get('heap_free', '')))}</td>
 </tr>
+"""
+        tsv = html.escape("\n".join(tsv_lines))
+        detail_rows += f"""
+<section class="sample">
+  <div class="sample-header">
+    <div class="sample-title">
+      <div class="sample-time">{html.escape(str(r['time']))}</div>
+      <div class="sample-label">{html.escape(str(r['label']))}</div>
+    </div>
+    <button class="btn" type="button" data-copy-target="tsv-{idx}">复制 TSV</button>
+  </div>
+  <div class="table-wrap">
+    <table class="detail-table">
+      <thead>
+        <tr>
+          <th>module</th>
+          <th>pss_total</th>
+          <th>shared_clean</th>
+          <th>shared_dirty</th>
+          <th>private_clean</th>
+          <th>private_dirty</th>
+          <th>swap_total</th>
+          <th>swappss_total</th>
+          <th>heap_size</th>
+          <th>heap_alloc</th>
+          <th>heap_free</th>
+        </tr>
+      </thead>
+      <tbody>
+        {module_rows}
+      </tbody>
+    </table>
+  </div>
+  <textarea id="tsv-{idx}" class="tsv" readonly>{tsv}</textarea>
+</section>
 """
     trend = html.escape(repr(pss_total))
     return f"""
@@ -355,31 +437,193 @@ def render_mem_report_html(
 <meta charset="utf-8"/>
 <title>Memory Report</title>
 <style>
-body {{ font-family: Arial; padding: 20px; }}
-table {{ border-collapse: collapse; width: 100%; margin-bottom: 30px; }}
-td,th {{ border: 1px solid #ddd; padding: 6px; user-select: text; vertical-align: top; }}
-pre {{ white-space: pre-wrap; user-select: text; }}
-.ok {{ color: green; }}
-.warn {{ color: orange; }}
-.leak {{ color: red; }}
+  :root {{
+    --bg: #0b1220;
+    --card: rgba(255, 255, 255, 0.06);
+    --card2: rgba(255, 255, 255, 0.08);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: rgba(255, 255, 255, 0.92);
+    --muted: rgba(255, 255, 255, 0.65);
+    --ok: #2bd576;
+    --warn: #ffb020;
+    --leak: #ff4d4f;
+    --accent: #4da3ff;
+  }}
+
+  body {{
+    margin: 0;
+    background: radial-gradient(1200px 600px at 10% 0%, rgba(77, 163, 255, 0.18), transparent 60%),
+                radial-gradient(1200px 600px at 90% 0%, rgba(43, 213, 118, 0.14), transparent 60%),
+                var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, \"Apple Color Emoji\", \"Segoe UI Emoji\";
+    line-height: 1.45;
+  }}
+
+  .container {{
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 28px 18px 60px;
+  }}
+
+  .header {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 12px 16px;
+    margin-bottom: 18px;
+  }}
+  h1 {{ margin: 0; font-size: 22px; letter-spacing: 0.2px; }}
+  .meta {{ color: var(--muted); font-size: 13px; }}
+
+  .badge {{
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--card);
+    font-size: 13px;
+  }}
+  .ok {{ color: var(--ok); }}
+  .warn {{ color: var(--warn); }}
+  .leak {{ color: var(--leak); }}
+
+  .card {{
+    border: 1px solid var(--border);
+    background: var(--card);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+    margin: 14px 0;
+  }}
+
+  .table-wrap {{ overflow-x: auto; border-radius: 12px; }}
+  table {{ border-collapse: separate; border-spacing: 0; width: 100%; min-width: 860px; }}
+  th, td {{
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    white-space: nowrap;
+  }}
+  th {{
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    text-align: left;
+    font-weight: 600;
+    color: rgba(255,255,255,0.88);
+    background: rgba(15, 25, 44, 0.9);
+    backdrop-filter: blur(8px);
+  }}
+  tbody tr:nth-child(odd) td {{ background: rgba(255,255,255,0.03); }}
+  tbody tr:hover td {{ background: rgba(77, 163, 255, 0.08); }}
+
+  .sample {{
+    border: 1px solid var(--border);
+    background: var(--card);
+    border-radius: 14px;
+    padding: 12px;
+    margin: 14px 0;
+  }}
+  .sample-header {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }}
+  .sample-time {{ font-size: 13px; color: var(--muted); }}
+  .sample-label {{ font-size: 14px; font-weight: 600; }}
+
+  .btn {{
+    cursor: pointer;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--card2);
+    color: var(--text);
+    font-weight: 600;
+  }}
+  .btn:hover {{ border-color: rgba(77, 163, 255, 0.45); }}
+  .btn:active {{ transform: translateY(1px); }}
+
+  .tsv {{
+    position: absolute;
+    left: -10000px;
+    top: auto;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }}
 </style>
+<script>
+  async function copyText(text) {{
+    if (navigator.clipboard && window.isSecureContext) {{
+      await navigator.clipboard.writeText(text);
+      return true;
+    }}
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  }}
+
+  document.addEventListener('click', async (e) => {{
+    const btn = e.target.closest('button[data-copy-target]');
+    if (!btn) return;
+    const id = btn.getAttribute('data-copy-target');
+    const el = document.getElementById(id);
+    if (!el) return;
+    const text = el.value || el.textContent || '';
+    const prev = btn.textContent;
+    try {{
+      await copyText(text);
+      btn.textContent = '已复制';
+      setTimeout(() => btn.textContent = prev, 900);
+    }} catch (err) {{
+      btn.textContent = '复制失败';
+      setTimeout(() => btn.textContent = prev, 900);
+    }}
+  }});
+</script>
 </head>
 <body>
-<h1>Memory Report</h1>
-<h2>Status: <span class="{status_class}">{html.escape(status)}</span></h2>
-<p>Slope: {slope:.4f}</p>
-<h2>PSS Total Trend</h2>
-<pre>{trend}</pre>
-<h2>PSS Table</h2>
-<table>
-<tr><th>time</th><th>label</th><th>total_pss</th></tr>
-{pss_rows}
-</table>
-<h2>PSS Detail (per module)</h2>
-<table>
-<tr><th>time</th><th>detail</th></tr>
-{detail_rows}
-</table>
+<div class="container">
+  <div class="header">
+    <h1>Memory Report</h1>
+    <span class="badge"><span class="{status_class}">●</span> Status: <strong class="{status_class}">{html.escape(status)}</strong></span>
+    <span class="badge">Slope: <strong>{slope:.4f}</strong></span>
+    <span class="meta">（PSS 趋势基于 Total.pss_total）</span>
+  </div>
+
+  <div class="card">
+    <div class="meta" style="margin-bottom:10px;">PSS Total Trend</div>
+    <div style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: rgba(255,255,255,0.86);">{trend}</div>
+  </div>
+
+  <div class="card">
+    <div class="meta" style="margin-bottom:10px;">Samples</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>time</th><th>label</th><th>total_pss</th></tr></thead>
+        <tbody>{pss_rows}</tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="meta" style="margin-bottom:10px;">Detail</div>
+    {detail_rows}
+  </div>
+</div>
 </body>
 </html>
 """

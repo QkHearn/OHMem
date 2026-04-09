@@ -1,0 +1,693 @@
+
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Memory Report</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --card: rgba(255, 255, 255, 0.06);
+    --card2: rgba(255, 255, 255, 0.08);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: rgba(255, 255, 255, 0.92);
+    --muted: rgba(255, 255, 255, 0.65);
+    --ok: #2bd576;
+    --warn: #ffb020;
+    --leak: #ff4d4f;
+    --accent: #4da3ff;
+  }
+
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 600px at 10% 0%, rgba(77, 163, 255, 0.18), transparent 60%),
+                radial-gradient(1200px 600px at 90% 0%, rgba(43, 213, 118, 0.14), transparent 60%),
+                var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    line-height: 1.45;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 28px 18px 60px;
+  }
+
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 12px 16px;
+    margin-bottom: 18px;
+  }
+  h1 { margin: 0; font-size: 22px; letter-spacing: 0.2px; }
+  .meta { color: var(--muted); font-size: 13px; }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--card);
+    font-size: 13px;
+  }
+  .ok { color: var(--ok); }
+  .warn { color: var(--warn); }
+  .leak { color: var(--leak); }
+
+  .card {
+    border: 1px solid var(--border);
+    background: var(--card);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+    margin: 14px 0;
+  }
+
+  .table-wrap { overflow-x: auto; border-radius: 12px; }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 860px; }
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    white-space: nowrap;
+  }
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    text-align: left;
+    font-weight: 600;
+    color: rgba(255,255,255,0.88);
+    background: rgba(15, 25, 44, 0.9);
+    backdrop-filter: blur(8px);
+  }
+  tbody tr:nth-child(odd) td { background: rgba(255,255,255,0.03); }
+  tbody tr:hover td { background: rgba(77, 163, 255, 0.08); }
+
+  .sample {
+    border: 1px solid var(--border);
+    background: var(--card);
+    border-radius: 14px;
+    padding: 12px;
+    margin: 14px 0;
+  }
+  .sample-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .sample-time { font-size: 13px; color: var(--muted); }
+  .sample-label { font-size: 14px; font-weight: 600; }
+
+  .btn {
+    cursor: pointer;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--card2);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .btn:hover { border-color: rgba(77, 163, 255, 0.45); }
+  .btn:active { transform: translateY(1px); }
+
+  .tsv {
+    position: absolute;
+    left: -10000px;
+    top: auto;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+</style>
+<script>
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-copy-target]');
+    if (!btn) return;
+    const id = btn.getAttribute('data-copy-target');
+    const el = document.getElementById(id);
+    if (!el) return;
+    const text = el.value || el.textContent || '';
+    const prev = btn.textContent;
+    try {
+      await copyText(text);
+      btn.textContent = '已复制';
+      setTimeout(() => btn.textContent = prev, 900);
+    } catch (err) {
+      btn.textContent = '复制失败';
+      setTimeout(() => btn.textContent = prev, 900);
+    }
+  });
+</script>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>Memory Report</h1>
+    <span class="badge"><span class="leak">●</span> Status: <strong class="leak">LEAK</strong></span>
+    <span class="badge">Slope: <strong>2000.0000</strong></span>
+    <span class="meta">（PSS 趋势基于 Total.pss_total）</span>
+  </div>
+
+  <div class="card">
+    <div class="meta" style="margin-bottom:10px;">PSS Total Trend</div>
+    <div style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: rgba(255,255,255,0.86);">[888498, 890498]</div>
+  </div>
+
+  <div class="card">
+    <div class="meta" style="margin-bottom:10px;">Samples</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>time</th><th>label</th><th>total_pss</th></tr></thead>
+        <tbody>
+<tr>
+<td>2026-04-09 09:59:50</td>
+<td>grab-1</td>
+<td>888498</td>
+</tr>
+
+<tr>
+<td>2026-04-09 10:02:50</td>
+<td>grab-2</td>
+<td>890498</td>
+</tr>
+</tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="meta" style="margin-bottom:10px;">Detail</div>
+    
+<section class="sample">
+  <div class="sample-header">
+    <div class="sample-title">
+      <div class="sample-time">2026-04-09 09:59:50</div>
+      <div class="sample-label">grab-1</div>
+    </div>
+    <button class="btn" type="button" data-copy-target="tsv-0">复制 TSV</button>
+  </div>
+  <div class="table-wrap">
+    <table class="detail-table">
+      <thead>
+        <tr>
+          <th>module</th>
+          <th>pss_total</th>
+          <th>shared_clean</th>
+          <th>shared_dirty</th>
+          <th>private_clean</th>
+          <th>private_dirty</th>
+          <th>swap_total</th>
+          <th>swappss_total</th>
+          <th>heap_size</th>
+          <th>heap_alloc</th>
+          <th>heap_free</th>
+        </tr>
+      </thead>
+      <tbody>
+        
+<tr>
+<td>GL</td>
+<td>12855</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>12855</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>Graph</td>
+<td>48780</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>48780</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>ark ts heap</td>
+<td>118431</td>
+<td>4084</td>
+<td>0</td>
+<td>118248</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>guard</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>native heap</td>
+<td>512239</td>
+<td>34008</td>
+<td>0</td>
+<td>510644</td>
+<td>0</td>
+<td>1852</td>
+<td>1852</td>
+<td>569864</td>
+<td>526217</td>
+<td>5862</td>
+</tr>
+
+<tr>
+<td>.hap</td>
+<td>16</td>
+<td>0</td>
+<td>0</td>
+<td>16</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>AnonPage other</td>
+<td>12186</td>
+<td>5580</td>
+<td>0</td>
+<td>11992</td>
+<td>0</td>
+<td>16</td>
+<td>16</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>stack</td>
+<td>700</td>
+<td>0</td>
+<td>0</td>
+<td>700</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>.db</td>
+<td>128</td>
+<td>0</td>
+<td>0</td>
+<td>128</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>.so</td>
+<td>59332</td>
+<td>158108</td>
+<td>21104</td>
+<td>22728</td>
+<td>6788</td>
+<td>20</td>
+<td>20</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>dev</td>
+<td>149</td>
+<td>0</td>
+<td>552</td>
+<td>132</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>.ttf</td>
+<td>4518</td>
+<td>4872</td>
+<td>0</td>
+<td>2680</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>FilePage other</td>
+<td>117276</td>
+<td>30748</td>
+<td>5248</td>
+<td>96788</td>
+<td>6768</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>Total</td>
+<td>888498</td>
+<td>237400</td>
+<td>26904</td>
+<td>764056</td>
+<td>75191</td>
+<td>1888</td>
+<td>1888</td>
+<td>569864</td>
+<td>526217</td>
+<td>5862</td>
+</tr>
+
+      </tbody>
+    </table>
+  </div>
+  <textarea id="tsv-0" class="tsv" readonly>module	pss_total	shared_clean	shared_dirty	private_clean	private_dirty	swap_total	swappss_total	heap_size	heap_alloc	heap_free
+GL	12855	0	0	0	12855	0	0	0	0	0
+Graph	48780	0	0	0	48780	0	0	0	0	0
+ark ts heap	118431	4084	0	118248	0	0	0	0	0	0
+guard	0	0	0	0	0	0	0	0	0	0
+native heap	512239	34008	0	510644	0	1852	1852	569864	526217	5862
+.hap	16	0	0	16	0	0	0	0	0	0
+AnonPage other	12186	5580	0	11992	0	16	16	0	0	0
+stack	700	0	0	700	0	0	0	0	0	0
+.db	128	0	0	128	0	0	0	0	0	0
+.so	59332	158108	21104	22728	6788	20	20	0	0	0
+dev	149	0	552	132	0	0	0	0	0	0
+.ttf	4518	4872	0	2680	0	0	0	0	0	0
+FilePage other	117276	30748	5248	96788	6768	0	0	0	0	0
+Total	888498	237400	26904	764056	75191	1888	1888	569864	526217	5862</textarea>
+</section>
+
+<section class="sample">
+  <div class="sample-header">
+    <div class="sample-title">
+      <div class="sample-time">2026-04-09 10:02:50</div>
+      <div class="sample-label">grab-2</div>
+    </div>
+    <button class="btn" type="button" data-copy-target="tsv-1">复制 TSV</button>
+  </div>
+  <div class="table-wrap">
+    <table class="detail-table">
+      <thead>
+        <tr>
+          <th>module</th>
+          <th>pss_total</th>
+          <th>shared_clean</th>
+          <th>shared_dirty</th>
+          <th>private_clean</th>
+          <th>private_dirty</th>
+          <th>swap_total</th>
+          <th>swappss_total</th>
+          <th>heap_size</th>
+          <th>heap_alloc</th>
+          <th>heap_free</th>
+        </tr>
+      </thead>
+      <tbody>
+        
+<tr>
+<td>GL</td>
+<td>12955</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>12855</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>Graph</td>
+<td>48780</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>48780</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>ark ts heap</td>
+<td>118431</td>
+<td>4084</td>
+<td>0</td>
+<td>118248</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>guard</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>native heap</td>
+<td>512239</td>
+<td>34008</td>
+<td>0</td>
+<td>510644</td>
+<td>0</td>
+<td>1852</td>
+<td>1852</td>
+<td>569864</td>
+<td>526217</td>
+<td>5862</td>
+</tr>
+
+<tr>
+<td>.hap</td>
+<td>16</td>
+<td>0</td>
+<td>0</td>
+<td>16</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>AnonPage other</td>
+<td>12186</td>
+<td>5580</td>
+<td>0</td>
+<td>11992</td>
+<td>0</td>
+<td>16</td>
+<td>16</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>stack</td>
+<td>700</td>
+<td>0</td>
+<td>0</td>
+<td>700</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>.db</td>
+<td>128</td>
+<td>0</td>
+<td>0</td>
+<td>128</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>.so</td>
+<td>59332</td>
+<td>158108</td>
+<td>21104</td>
+<td>22728</td>
+<td>6788</td>
+<td>20</td>
+<td>20</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>dev</td>
+<td>149</td>
+<td>0</td>
+<td>552</td>
+<td>132</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>.ttf</td>
+<td>4518</td>
+<td>4872</td>
+<td>0</td>
+<td>2680</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>FilePage other</td>
+<td>117276</td>
+<td>30748</td>
+<td>5248</td>
+<td>96788</td>
+<td>6768</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+
+<tr>
+<td>Total</td>
+<td>890498</td>
+<td>237400</td>
+<td>26904</td>
+<td>764056</td>
+<td>75191</td>
+<td>1888</td>
+<td>1888</td>
+<td>569864</td>
+<td>526217</td>
+<td>5862</td>
+</tr>
+
+      </tbody>
+    </table>
+  </div>
+  <textarea id="tsv-1" class="tsv" readonly>module	pss_total	shared_clean	shared_dirty	private_clean	private_dirty	swap_total	swappss_total	heap_size	heap_alloc	heap_free
+GL	12955	0	0	0	12855	0	0	0	0	0
+Graph	48780	0	0	0	48780	0	0	0	0	0
+ark ts heap	118431	4084	0	118248	0	0	0	0	0	0
+guard	0	0	0	0	0	0	0	0	0	0
+native heap	512239	34008	0	510644	0	1852	1852	569864	526217	5862
+.hap	16	0	0	16	0	0	0	0	0	0
+AnonPage other	12186	5580	0	11992	0	16	16	0	0	0
+stack	700	0	0	700	0	0	0	0	0	0
+.db	128	0	0	128	0	0	0	0	0	0
+.so	59332	158108	21104	22728	6788	20	20	0	0	0
+dev	149	0	552	132	0	0	0	0	0	0
+.ttf	4518	4872	0	2680	0	0	0	0	0	0
+FilePage other	117276	30748	5248	96788	6768	0	0	0	0	0
+Total	890498	237400	26904	764056	75191	1888	1888	569864	526217	5862</textarea>
+</section>
+
+  </div>
+</div>
+</body>
+</html>

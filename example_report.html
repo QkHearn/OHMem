@@ -1,0 +1,60 @@
+
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Memory Report</title>
+<style>
+body { font-family: Arial; padding: 20px; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 30px; }
+td,th { border: 1px solid #ddd; padding: 6px; user-select: text; vertical-align: top; }
+pre { white-space: pre-wrap; user-select: text; }
+.ok { color: green; }
+.warn { color: orange; }
+.leak { color: red; }
+</style>
+</head>
+<body>
+<h1>Memory Report</h1>
+<h2>Status: <span class="ok">OK</span></h2>
+<p>Slope: -0.1234</p>
+<h2>PSS Total Trend</h2>
+<pre>[914000, 914211]</pre>
+<h2>PSS Table</h2>
+<table>
+<tr><th>time</th><th>label</th><th>total_pss</th></tr>
+
+<tr>
+<td>2026-04-09 09:59:50</td>
+<td>grab</td>
+<td>914211</td>
+</tr>
+
+</table>
+<h2>PSS Detail (per module)</h2>
+<table>
+<tr><th>time</th><th>detail</th></tr>
+
+<tr>
+<td>2026-04-09 09:59:50</td>
+<td><pre>{
+  &quot;Total&quot;: {
+    &quot;pss_total&quot;: 914211,
+    &quot;shared_clean&quot;: 257460,
+    &quot;shared_dirty&quot;: 26960,
+    &quot;private_clean&quot;: 771180,
+    &quot;private_dirty&quot;: 93445,
+    &quot;swap_total&quot;: 4052,
+    &quot;swappss_total&quot;: 4052,
+    &quot;heap_size&quot;: 582056,
+    &quot;heap_alloc&quot;: 548209,
+    &quot;heap_free&quot;: 5795
+  },
+  &quot;GL&quot;: {
+    &quot;pss_total&quot;: 27253
+  }
+}</pre></td>
+</tr>
+
+</table>
+</body>
+</html>

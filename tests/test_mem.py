@@ -2,6 +2,7 @@ import csv
 import json
 import os
 import sys
+import copy
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -44,7 +45,7 @@ class TestParseMemTable(unittest.TestCase):
     def test_sample_ten_features_gl(self):
         t = mem_mod.parse_mem_table(SAMPLE_HIDUMPER_MEM)
         gl = t["GL"]
-        self.assertEqual(gl["pss"], 12855)
+        self.assertEqual(gl["pss_total"], 12855)
         self.assertEqual(gl["shared_clean"], 0)
         self.assertEqual(gl["private_dirty"], 12855)
         self.assertEqual(gl["heap_free"], 0)
@@ -53,14 +54,14 @@ class TestParseMemTable(unittest.TestCase):
     def test_sample_ark_ts_heap(self):
         t = mem_mod.parse_mem_table(SAMPLE_HIDUMPER_MEM)
         row = t["ark ts heap"]
-        self.assertEqual(row["pss"], 118431)
+        self.assertEqual(row["pss_total"], 118431)
         self.assertEqual(row["shared_clean"], 4084)
         self.assertEqual(row["private_clean"], 118248)
 
     def test_sample_total_row(self):
         t = mem_mod.parse_mem_table(SAMPLE_HIDUMPER_MEM)
         row = t["Total"]
-        self.assertEqual(row["pss"], 888498)
+        self.assertEqual(row["pss_total"], 888498)
         self.assertEqual(row["heap_alloc"], 526217)
         self.assertEqual(mem_mod.total_pss_for_report_row(row), 888498)
 
@@ -80,8 +81,8 @@ Total 100 0 0 0 100 0 0 0 0 0
 native heap: x: 1 0 0 0 0 0 0 0 0 0
 """
         t = mem_mod.parse_mem_table(text)
-        self.assertEqual(t["GL"]["pss"], 100)
-        self.assertEqual(t["Total"]["pss"], 100)
+        self.assertEqual(t["GL"]["pss_total"], 100)
+        self.assertEqual(t["Total"]["pss_total"], 100)
 
 
 # 固件常见：表头、(kB)、长横线与首行数据粘在同一物理行
@@ -107,41 +108,28 @@ class TestExpandGluedMemLines(unittest.TestCase):
 class TestParseMemDump(unittest.TestCase):
     def test_has_pss_and_raw(self):
         d = mem_mod.parse_mem_dump(SAMPLE_HIDUMPER_MEM)
-        self.assertIn("pss", d)
+        self.assertIn("table", d)
         self.assertIn("raw", d)
-        self.assertNotIn("memory", d)
-        self.assertEqual(d["pss"], mem_mod.parse_mem_table(SAMPLE_HIDUMPER_MEM))
-        self.assertEqual(d["pss"]["GL"]["pss"], 12855)
+        self.assertEqual(d["table"], mem_mod.parse_mem_table(SAMPLE_HIDUMPER_MEM))
+        self.assertEqual(d["table"]["GL"]["pss_total"], 12855)
         self.assertGreater(len(d["raw"]), 5)
 
     def test_glued_header_still_parses_gl_and_total(self):
         t = mem_mod.parse_mem_table(SAMPLE_GLUED_HEADER)
-        self.assertEqual(t["GL"]["pss"], 12855)
-        self.assertEqual(t["Total"]["pss"], 888498)
+        self.assertEqual(t["GL"]["pss_total"], 12855)
+        self.assertEqual(t["Total"]["pss_total"], 888498)
 
-
-class TestPssMapFromRowData(unittest.TestCase):
-    def test_prefers_pss_over_memory(self):
-        data = {
-            "pss": {"Total": {"pss": 1}},
-            "memory": {"Total": {"pss": 999}},
-        }
-        m = mem_mod.pss_map_from_row_data(data)
-        self.assertEqual(m["Total"]["pss"], 1)
-
-    def test_fallback_memory(self):
-        data = {"memory": {"Total": {"pss": 50}}}
-        m = mem_mod.pss_map_from_row_data(data)
-        self.assertEqual(m["Total"]["pss"], 50)
-
-    def test_empty(self):
-        self.assertEqual(mem_mod.pss_map_from_row_data({}), {})
+class TestTableFromRowData(unittest.TestCase):
+    def test_reads_table(self):
+        data = {"table": {"Total": {"pss_total": 1}}}
+        m = mem_mod.table_from_row_data(data)
+        self.assertEqual(m["Total"]["pss_total"], 1)
 
 
 class TestNumbersToMemFeatures(unittest.TestCase):
     def test_eleven_numbers_uses_first_ten_only(self):
         d = mem_mod._numbers_to_mem_features([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 99])
-        self.assertEqual(d["pss"], 1)
+        self.assertEqual(d["pss_total"], 1)
         self.assertEqual(d["heap_free"], 10)
         self.assertEqual(len(d), 10)
         self.assertNotIn("row_total", d)
@@ -189,21 +177,21 @@ class TestReport(unittest.TestCase):
                 "time": "t1",
                 "label": "a",
                 "data": {
-                    "pss": {
-                        "Total": {"pss": 100, "shared_clean": 0},
-                        "GL": {"pss": 1},
+                    "table": {
+                        "Total": {"pss_total": 100, "shared_clean": 0},
+                        "GL": {"pss_total": 1},
                     }
                 },
             },
             {
                 "time": "t2",
                 "label": "b",
-                "data": {"pss": {"GL": {"pss": 2}}},
+                "data": {"table": {"GL": {"pss_total": 2}}},
             },
             {
                 "time": "t3",
                 "label": "c",
-                "data": {"pss": {"Total": {"pss": 110}}},
+                "data": {"table": {"Total": {"pss_total": 110}}},
             },
         ]
         filtered, totals = mem_mod.collect_report_rows(data)
@@ -211,25 +199,10 @@ class TestReport(unittest.TestCase):
         self.assertEqual(len(filtered), 2)
         self.assertEqual(filtered[0]["pss_total"], 100)
 
-    def test_collect_report_rows_legacy_pss_key(self):
-        data = [
-            {
-                "time": "t1",
-                "label": "a",
-                "data": {
-                    "pss": {
-                        "Total": {"pss": 100},
-                    }
-                },
-            },
-        ]
-        filtered, totals = mem_mod.collect_report_rows(data)
-        self.assertEqual(totals, [100])
-
     def test_collect_report_rows_legacy_scalar_total(self):
         data = [
-            {"time": "t1", "label": "a", "data": {"pss": {"Total": 100}}},
-            {"time": "t2", "label": "b", "data": {"pss": {"Total": 102}}},
+            {"time": "t1", "label": "a", "data": {"table": {"Total": 100}}},
+            {"time": "t2", "label": "b", "data": {"table": {"Total": 102}}},
         ]
         filtered, totals = mem_mod.collect_report_rows(data)
         self.assertEqual(totals, [100, 102])
@@ -241,9 +214,9 @@ class TestReport(unittest.TestCase):
                 "label": "grab",
                 "pss_total": 888498,
                 "data": {
-                    "pss": {
-                        "Total": {"pss": 888498},
-                        "GL": {"pss": 12855},
+                    "table": {
+                        "Total": {"pss_total": 888498},
+                        "GL": {"pss_total": 12855},
                     }
                 },
             }
@@ -256,6 +229,39 @@ class TestReport(unittest.TestCase):
         self.assertIn("GL", html)
         self.assertIn("Total", html)
 
+    def test_report_html_snapshot(self):
+        # 用完整解析表，模拟两次采样（第二次在 Total/GL 上做小幅增量）
+        table1 = mem_mod.parse_mem_table(SAMPLE_HIDUMPER_MEM)
+        table2 = copy.deepcopy(table1)
+        table2["Total"]["pss_total"] = table2["Total"]["pss_total"] + 2000
+        table2["GL"]["pss_total"] = table2["GL"]["pss_total"] + 100
+
+        filtered = [
+            {
+                "time": "2026-04-09 09:59:50",
+                "label": "grab-1",
+                "pss_total": table1["Total"]["pss_total"],
+                "data": {"table": table1},
+            },
+            {
+                "time": "2026-04-09 10:02:50",
+                "label": "grab-2",
+                "pss_total": table2["Total"]["pss_total"],
+                "data": {"table": table2},
+            },
+        ]
+
+        totals = [filtered[0]["pss_total"], filtered[1]["pss_total"]]
+        slope = mem_mod.calc_slope(totals)
+        status = mem_mod.report_status_from_slope(slope)
+        got = mem_mod.render_mem_report_html(status, slope, totals, filtered)
+        fixture = os.path.join(
+            os.path.dirname(__file__), "fixtures", "report_example.html"
+        )
+        with open(fixture, encoding="utf-8") as f:
+            want = f.read()
+        self.assertEqual(got, want)
+
     def test_mem_report_writes_file(self):
         rows = [
             {
@@ -263,9 +269,9 @@ class TestReport(unittest.TestCase):
                 "label": "1",
                 "data_json": json.dumps(
                     {
-                        "pss": {
-                            "Total": {"pss": 100},
-                            "GL": {"pss": 10},
+                        "table": {
+                            "Total": {"pss_total": 100},
+                            "GL": {"pss_total": 10},
                         },
                         "raw": [],
                     },
@@ -277,9 +283,9 @@ class TestReport(unittest.TestCase):
                 "label": "2",
                 "data_json": json.dumps(
                     {
-                        "pss": {
-                            "Total": {"pss": 102},
-                            "GL": {"pss": 11},
+                        "table": {
+                            "Total": {"pss_total": 102},
+                            "GL": {"pss_total": 11},
                         },
                         "raw": [],
                     },
