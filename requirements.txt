@@ -1,0 +1,4 @@
+# 运行 mem.py 仅需 Python 3.9+ 标准库，无第三方运行时依赖。
+# 下面为可选工具：打包 exe
+
+pyinstaller>=6.0
