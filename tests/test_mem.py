@@ -228,6 +228,39 @@ class TestReport(unittest.TestCase):
         self.assertIn("grab", html)
         self.assertIn("GL", html)
         self.assertIn("Total", html)
+        # 新增：仅复制两列按钮 + 对应 textarea
+        self.assertIn("仅复制 pss_total / swappss_total", html)
+        self.assertIn('data-copy-target="tsv-pss-0"', html)
+        self.assertIn('<textarea id="tsv-pss-0"', html)
+
+    def test_render_mem_report_html_pss_only_tsv(self):
+        # 模拟一个采样，确保 “仅两列 TSV” 的内容只包含 module/pss_total/swappss_total
+        filtered = [
+            {
+                "time": "t",
+                "label": "l",
+                "pss_total": 3,
+                "data": {
+                    "table": {
+                        "Total": {"pss_total": 3, "swappss_total": 9},
+                        "GL": {"pss_total": 1, "swappss_total": 0},
+                    }
+                },
+            }
+        ]
+        html = mem_mod.render_mem_report_html("OK", 0.0, [3, 3], filtered)
+        start = html.find('<textarea id="tsv-pss-0"')
+        self.assertNotEqual(start, -1)
+        start = html.find(">", start)
+        end = html.find("</textarea>", start)
+        self.assertNotEqual(end, -1)
+        tsv = html[start + 1 : end]
+        self.assertTrue(tsv.startswith("module\tpss_total\tswappss_total\n"))
+        self.assertIn("GL\t1\t0", tsv)
+        self.assertIn("Total\t3\t9", tsv)
+        # 不应包含其他列
+        self.assertNotIn("shared_clean", tsv)
+        self.assertNotIn("private_dirty", tsv)
 
     def test_report_html_snapshot(self):
         # 用完整解析表，模拟两次采样（第二次在 Total/GL 上做小幅增量）

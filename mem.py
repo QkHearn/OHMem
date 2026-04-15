@@ -253,6 +253,7 @@ def wait_minutes(minutes: float, *, label: str = "等待") -> None:
 
 def mem_pipeline(*, package: Optional[str] = None) -> int:
     print("\n===== PIPELINE START =====")
+    input("👉 按回车开始（请确保设备屏幕超时时间大于10分钟）")
     mem_light()
     mem_reboot()
     wait_minutes(5, label="重启后等待（设备启动）")
@@ -260,13 +261,15 @@ def mem_pipeline(*, package: Optional[str] = None) -> int:
     wait_with_progress(10, label="GC 后等待（稳定采样）")
     mem_grab("before", package=package)
     for i in range(1, 5):
-        input(f"👉 使用功能5次后回车 ({i})")
+        input(f"👉 打开demo，使用功能后回车 ({i})")
         mem_grab(str(i), package=package)
     input("👉 回到桌面后回车")
     wait_minutes(2, label="回桌后等待")
     mem_grab("stop", package=package)
+    input("👉 任务栏清理demo后回车")
     mem_gc(package=package)
     mem_grab("gc", package=package)
+    mem_report()
     print("\n===== PIPELINE END =====")
     return 0
 
@@ -359,10 +362,12 @@ def render_mem_report_html(
                 ]
             )
         ]
+        tsv_pss_lines = ["\t".join(["module", "pss_total", "swappss_total"])]
         for module in keys:
             feats = mem_map.get(module)
             if not isinstance(feats, dict):
                 continue
+            # TSV: full columns
             tsv_lines.append(
                 "\t".join(
                     [
@@ -377,6 +382,17 @@ def render_mem_report_html(
                         str(feats.get("heap_size", "")),
                         str(feats.get("heap_alloc", "")),
                         str(feats.get("heap_free", "")),
+                    ]
+                )
+            )
+            # TSV: only pss_total + swappss_total
+            # Keep column order stable for quick copy/paste into spreadsheets.
+            tsv_pss_lines.append(
+                "\t".join(
+                    [
+                        str(module),
+                        str(feats.get("pss_total", "")),
+                        str(feats.get("swappss_total", "")),
                     ]
                 )
             )
@@ -396,6 +412,7 @@ def render_mem_report_html(
 </tr>
 """
         tsv = html.escape("\n".join(tsv_lines))
+        tsv_pss = html.escape("\n".join(tsv_pss_lines))
         detail_rows += f"""
 <section class="sample">
   <div class="sample-header">
@@ -403,7 +420,10 @@ def render_mem_report_html(
       <div class="sample-time">{html.escape(str(r['time']))}</div>
       <div class="sample-label">{html.escape(str(r['label']))}</div>
     </div>
-    <button class="btn" type="button" data-copy-target="tsv-{idx}">复制 TSV</button>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <button class="btn" type="button" data-copy-target="tsv-{idx}">复制 TSV</button>
+      <button class="btn" type="button" data-copy-target="tsv-pss-{idx}">仅复制 pss_total / swappss_total</button>
+    </div>
   </div>
   <div class="table-wrap">
     <table class="detail-table">
@@ -428,6 +448,7 @@ def render_mem_report_html(
     </table>
   </div>
   <textarea id="tsv-{idx}" class="tsv" readonly>{tsv}</textarea>
+  <textarea id="tsv-pss-{idx}" class="tsv" readonly>{tsv_pss}</textarea>
 </section>
 """
     trend = html.escape(repr(pss_total))

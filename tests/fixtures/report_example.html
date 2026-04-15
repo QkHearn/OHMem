@@ -207,7 +207,10 @@
       <div class="sample-time">2026-04-09 09:59:50</div>
       <div class="sample-label">grab-1</div>
     </div>
-    <button class="btn" type="button" data-copy-target="tsv-0">复制 TSV</button>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <button class="btn" type="button" data-copy-target="tsv-0">复制 TSV</button>
+      <button class="btn" type="button" data-copy-target="tsv-pss-0">仅复制 pss_total / swappss_total</button>
+    </div>
   </div>
   <div class="table-wrap">
     <table class="detail-table">
@@ -442,6 +445,21 @@ dev	149	0	552	132	0	0	0	0	0	0
 .ttf	4518	4872	0	2680	0	0	0	0	0	0
 FilePage other	117276	30748	5248	96788	6768	0	0	0	0	0
 Total	888498	237400	26904	764056	75191	1888	1888	569864	526217	5862</textarea>
+  <textarea id="tsv-pss-0" class="tsv" readonly>module	pss_total	swappss_total
+GL	12855	0
+Graph	48780	0
+ark ts heap	118431	0
+guard	0	0
+native heap	512239	1852
+.hap	16	0
+AnonPage other	12186	16
+stack	700	0
+.db	128	0
+.so	59332	20
+dev	149	0
+.ttf	4518	0
+FilePage other	117276	0
+Total	888498	1888</textarea>
 </section>
 
 <section class="sample">
@@ -450,7 +468,10 @@ Total	888498	237400	26904	764056	75191	1888	1888	569864	526217	5862</textarea>
       <div class="sample-time">2026-04-09 10:02:50</div>
       <div class="sample-label">grab-2</div>
     </div>
-    <button class="btn" type="button" data-copy-target="tsv-1">复制 TSV</button>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <button class="btn" type="button" data-copy-target="tsv-1">复制 TSV</button>
+      <button class="btn" type="button" data-copy-target="tsv-pss-1">仅复制 pss_total / swappss_total</button>
+    </div>
   </div>
   <div class="table-wrap">
     <table class="detail-table">
@@ -685,6 +706,21 @@ dev	149	0	552	132	0	0	0	0	0	0
 .ttf	4518	4872	0	2680	0	0	0	0	0	0
 FilePage other	117276	30748	5248	96788	6768	0	0	0	0	0
 Total	890498	237400	26904	764056	75191	1888	1888	569864	526217	5862</textarea>
+  <textarea id="tsv-pss-1" class="tsv" readonly>module	pss_total	swappss_total
+GL	12955	0
+Graph	48780	0
+ark ts heap	118431	0
+guard	0	0
+native heap	512239	1852
+.hap	16	0
+AnonPage other	12186	16
+stack	700	0
+.db	128	0
+.so	59332	20
+dev	149	0
+.ttf	4518	0
+FilePage other	117276	0
+Total	890498	1888</textarea>
 </section>
 
   </div>
